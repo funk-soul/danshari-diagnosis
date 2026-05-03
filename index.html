@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>断捨離×脳タイプ診断 | あなたが捨てられない本当の理由</title>
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body {
+      font-family: -apple-system, 'Hiragino Sans', 'Hiragino Kaku Gothic ProN',
+                   'Noto Sans JP', 'Yu Gothic', Meiryo, sans-serif;
+      background-color: #fafaf9;
+    }
+    .fade-in { animation: fadeIn 0.35s ease-out; }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(10px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useCallback } = React;
+
+    /* ─── 設問データ ─── */
+    const QUESTIONS = [
+      { id: 1,  text: "クローゼットにある昔の服を見たとき、着ないとわかっていても、「あの日着ていったな」と思い出すと元に戻してしまう。" },
+      { id: 2,  text: "旅先で買ったお土産は、使い道がなくても「あの旅の空気」が染み込んでいる気がして、処分する気になれない。" },
+      { id: 3,  text: "子どもの頃の教科書やノートが残っている。中身はもう必要ないけれど、あの頃の自分がそこにいるようで捨てられない。" },
+      { id: 4,  text: "まだ動く家電を捨てるとき、「ゴミにするのは申し訳ない」と感じて、メルカリに出そうと思いながら結局そのまま置いてある。" },
+      { id: 5,  text: "自分で買ったわけではなく、景品やノベルティなど「タダでもらったもの」でも使わないと申し訳ない気がして、捨てられずにいる。" },
+      { id: 6,  text: "物を捨てるとき、「くれた人の気持ち」や「作った人の労力」を考えてしまい、胸がざわつき捨てられない。" },
+      { id: 7,  text: "「いつか使うかもしれない」と思って取っておいた紙袋や空き箱が、気づくと大量にたまっている。" },
+      { id: 8,  text: "「捨てた後に必要になって買い直した経験」があり、それ以来、迷ったらとりあえず残すようになった。" },
+      { id: 9,  text: "物を減らすと「備え」が減る感覚があり、何かあったとき対応できなくなる不安がうっすらある。" },
+      { id: 10, text: "「燃えるゴミ？ 資源ゴミ？ 粗大ゴミ？」正しい捨て方がわからなくて、調べようと思いながらそのまま放置してしまうことがある。" },
+      { id: 11, text: "片づけを始めると、１つひとつを吟味しすぎて時間がかかり、結局ほとんど進まないまま疲れてやめてしまったことがある。" },
+      { id: 12, text: "「今日は気分が乗らない」もしくは「時間がない」から、ちゃんと判断できる日にやろうと捨てることを先延ばしにすることが多い。" },
+      { id: 13, text: "本棚に並んだ本のラインナップは「自分の歴史」だと感じていて、読み返さないとしても手放す気にはならない。" },
+      { id: 14, text: "持ち物のセレクションは「自分がどういう人間か」の表現であり、物を手放すと「自分の一部がなくなる」ような喪失感を覚えることがある。" },
+      { id: 15, text: "好きなブランドやアーティストのグッズは、使わなくても「自分の世界観を構成するパーツ」だと感じていて、手放す気になれない。" },
+    ];
+
+    /* ─── 重みテーブル ─── */
+    const WEIGHTS = [
+      { A:1.0, B:0,   C:0,   D:0,   E:0.3 }, // Q1
+      { A:1.0, B:0,   C:0,   D:0,   E:0.3 }, // Q2
+      { A:1.0, B:0,   C:0,   D:0,   E:0.4 }, // Q3
+      { A:0,   B:1.0, C:0,   D:0.3, E:0   }, // Q4
+      { A:0,   B:1.0, C:0.3, D:0,   E:0   }, // Q5
+      { A:0,   B:1.0, C:0,   D:0,   E:0   }, // Q6
+      { A:0,   B:0.3, C:1.0, D:0,   E:0   }, // Q7
+      { A:0,   B:0,   C:1.0, D:0.3, E:0   }, // Q8
+      { A:0,   B:0,   C:1.0, D:0,   E:0   }, // Q9
+      { A:0,   B:0,   C:0,   D:1.0, E:0   }, // Q10
+      { A:0,   B:0,   C:0,   D:1.0, E:0.3 }, // Q11
+      { A:0,   B:0,   C:0.3, D:1.0, E:0   }, // Q12
+      { A:0.4, B:0,   C:0,   D:0,   E:1.0 }, // Q13
+      { A:0,   B:0,   C:0,   D:0,   E:1.0 }, // Q14
+      { A:0,   B:0,   C:0,   D:0,   E:1.0 }, // Q15
+    ];
+
+    const MAX_SCORES = { A:17.0, B:16.5, C:18.0, D:18.0, E:21.5 };
+
+    /* ─── タイプ情報 ─── */
+    const TYPE_INFO = {
+      A: {
+        name: "思い出守護タイプ", icon: "🕰️", color: "#D97706",
+        bg: "#fffbeb", border: "#fcd34d",
+        reason: [
+          "あなたの脳は、物と記憶を強く結びつけて保存しています。物を手に取ったとき、脳の記憶の中枢である海馬と、感情を司る扁桃体が同時に活性化します（感情的記憶の形成における扁桃体と海馬の協調処理については、Cahill & McGaugh, 1998 ほか神経科学の複数の研究で確認されています）。この2つが一緒に動くことで、「この物を失う＝この記憶を失う」という等式が無意識のうちに成立してしまいます。",
+          "さらに、この脳の反応は時間が経つほど強くなる性質があります。昔の物ほど「あの頃の自分」と深く結びつき、手放すことが「過去の自分を否定すること」のように感じられてくるのです（Frost & Hartl, 1996 の認知行動モデルでは、所有物を重要な出来事の意味ある象徴として捉えることが溜め込み行動の中核要因と指摘されています）。これはあなたの記憶力や共感力が豊かであることの裏返しでもあります。",
+          "また、「あの頃はこういう人間だった」という物語を物が支えているため、手放すことが自分の連続性を脅かすように感じさせます。変化や成長を重ねてきた人ほど、昔の自分との距離を埋めてくれる物に強い意味を感じる傾向があります。",
+          "これは性格の弱さではなく、脳が感情と記憶を結びつけて「大切なことを忘れないようにする」という本能的な働きから来ています。ただ、その仕組みが現代の物の多さに追いつかなくなっているのが問題の本質です。",
+        ],
+        prescription: "まず知っておきたいのは、記憶は物の中にあるのではなく、あなたの脳の中にあるという事実です。物が消えても、それにまつわる感情や場面は消えません。脳に「記憶は別の場所に保存された」と安心させる儀式を作ることが、最初のステップです（ノスタルジア研究では、思い出を言語化・記録する行為が感情的執着を和らげる効果を持つことが示されています）。\n\n具体的には「手放す前に写真を1枚撮る」「その物にまつわる思い出を3行だけノートに書く」という小さな儀式が有効です。書いた瞬間、脳は「この記憶は守られた」と判断し、物への執着が自然に緩みやすくなります。\n\nさらに一歩進めるなら、「思い出ボックス」を1つだけ用意し、物自体ではなくその物の写真やメモをそこに入れていく方法があります。物が減っても思い出のアーカイブは増え続けるため、「捨てる」ではなく「形を変えて残す」という感覚で取り組めます。焦らず、1つずつ儀式を重ねていきましょう。",
+      },
+      B: {
+        name: "もったいない責任タイプ", icon: "⚖️", color: "#059669",
+        bg: "#ecfdf5", border: "#6ee7b7",
+        reason: [
+          "あなたの脳は「まだ使える物を捨てる」という行為を、道徳的な違反として処理しています。行動経済学者の Kahneman & Tversky（1979）がプロスペクト理論で示したように、人は損失の痛みを利益の喜びの約2倍強く感じます。あなたの場合、この損失回避が金銭的な損失だけでなく「倫理的な損失」としても発動しているのです。",
+          "特に「人にもらった物」「高かった物」「まだ使えるのに捨てる物」には強い罪悪感が伴います。この罪悪感は、物を処分しようとするたびに脳内でアラームのように鳴り響き、判断を停止させます。",
+          "また「もったいない」という感覚は文化的に強く根付いており、それ自体は美しい価値観です。しかしこの感覚が過剰に働くと、使われないまま棚の奥で眠り続ける物が増え、結果として「物に申し訳ない状態」が長期化してしまいます。本当に物を大切にするなら、使ってくれる人のところへ届けることが最善のはずです。",
+          "さらに、罪悪感は意思決定のエネルギーを消耗させます。「どうしよう」と考え続けること自体が脳を疲弊させ、他のことへの集中力も落ちていきます（意思決定疲れ：判断の繰り返しが認知リソースを消耗させることは、心理学実験で繰り返し確認されています）。物を保留し続けることには、見えないコストが発生しているのです。",
+        ],
+        prescription: "最も効果的なのは「捨てる」という言葉を頭の中から消すことです。あなたの脳は「捨てる＝悪いこと」という等式を持っています。だから「次に使ってくれる人のところへ届ける」という言葉に置き換えるだけで、脳の道徳回路が「責任を果たした」と認識し、罪悪感が大幅に軽減します（認知再評価の研究では、思考の枠組みを変えるだけで感情反応が変化することが、Ochsner & Gross, 2005 らの研究で確認されています）。\n\n具体的な行動として、まず1つだけ「届け先」を決めてください。フリマアプリ、地域の寄付ボックス、友人への譲渡、なんでも構いません。届け先が決まっていると「この物はここへ行く」という道筋が見え、決断が一気にしやすくなります。\n\nもう1つ試してほしい視点転換があります。「使わないまま棚に眠らせ続けることの方が、その物に対して失礼ではないか？」という問いを自分に投げかけてみてください。必要としている人の手に渡ることで、その物は初めて本来の役割を果たせます。あなたの「もったいない精神」は、手放す方向にこそ発揮されるべきエネルギーです。",
+      },
+      C: {
+        name: "いつか使う未来不安タイプ", icon: "🔮", color: "#7C3AED",
+        bg: "#f5f3ff", border: "#c4b5fd",
+        reason: [
+          "あなたの脳は「持っていない状態」を本能的なリスクとして認識しています。これは生存本能に由来する反応であり、「備えがあれば安心」という感覚は進化の過程で人間が獲得した非常に合理的な仕組みでした。",
+          "しかし現代においては、この仕組みが誤作動を起こしやすくなっています。人は何かを所有するだけで、その物を実際の価値よりも高く評価してしまう傾向があります（これを「保有効果（Endowment Effect）」といい、行動経済学者の Thaler, 1980 らの実験で実証されています）。「一度手に入れた物を手放すコスト」を「持ち続けるコスト（スペース・管理・精神的負担）」よりも大きく見積もってしまうのは、このバイアスが原因です。",
+          "さらに「いつか使うかもしれない」という未来のシナリオは、脳が自動的に最悪の場合を想定して描くものです。「捨てた翌日に必要になったらどうしよう」という不安は非常にリアルに感じられますが、実際にその最悪のシナリオが起きる確率は想像より遥かに低いことがほとんどです（現状維持バイアス：変化を避けることへの強い心理的傾向は、Samuelson & Zeckhauser, 1988 の意思決定研究で広く示されています）。",
+          "また、物が多い環境では「探す手間」「管理する手間」「判断する手間」が増え続けます。物を持つことで得る「安心感」と、持ち続けることで失う「精神的な余裕」のどちらが大きいかを、一度立ち止まって考えてみる価値があります。",
+        ],
+        prescription: "まず、過去を振り返ることから始めてください。「捨てた後に本当に買い直したものは何個ありましたか？」と具体的に数えてみてください。おそらく、ゼロか1〜2個のはずです。脳が描いた「捨てたら困る未来」と実際のデータは、大きく乖離していることが多いものです（人間の未来予測が系統的にネガティブに偏る傾向は、ネガティビティバイアスの研究で繰り返し示されています）。\n\n次に「1年ルール」を試してください。過去1年間、1度も手に取らなかった物は、今後も使う可能性はほぼありません。「いつか」は「永遠に来ない今日」の言い換えであることが多いのです。1年の期間を自分に課すことで、「いつか」という曖昧な期待を、事実ベースで判断し直せます。\n\nさらに、空きスペースの価値を意識してみてください。物が減ることで生まれる「余白」は、新しいことを始めるエネルギー、思考の静けさ、動きやすさをもたらします。「持つ安心」より「余白の自由」の方が、実は豊かな未来につながっていることに気づくはずです。",
+      },
+      D: {
+        name: "決められない完璧主義タイプ", icon: "🧊", color: "#2563EB",
+        bg: "#eff6ff", border: "#93c5fd",
+        reason: [
+          "あなたの脳は、判断を下すたびに「これは本当に正しい選択か？」というチェック機能を過剰に働かせています。脳の中でエラーを検出する役割を持つ前帯状皮質（ACC）がこの過剰反応を起こしており、fMRI研究（Tolin et al., 2012）では、物の取捨選択の判断時にホーディング傾向のある人の ACC が過活動を示すことが確認されています。「後悔しない完璧な答え」を求め続ける脳の反応は、意志の問題ではなく神経科学的な傾向です。",
+          "この傾向が強い人ほど、判断に時間とエネルギーがかかります。しかし「どうしよう」と考え続ける行為は脳にとって非常に消耗が大きく、10分悩んだ後には最初より判断力が低下している、という状態が生まれます。悩めば悩むほど判断が鈍くなるという皮肉なループです。",
+          "また、脳は「判断しないこと」を「今日の正しい選択」として正当化する能力を持っています。「今日は疲れているから」「時間がないから」「もう少し考えてから」——これらはすべて、脳が先延ばしを合理的な理由でコーティングしたものです。意志の問題ではなく、脳の自己防衛の仕組みです。",
+          "さらに、人は1日に下せる「質の高い判断」の回数に限界があります（決断疲れ：連続した意思決定が判断の質を低下させることは、Baumeister et al., 1998 の自我消耗理論をはじめ多くの研究で示されています）。朝は決断力が高く、夕方になるほど低下します。物の片づけを「疲れた夕方に始めてやめてしまう」パターンを繰り返している人が多いのも、このメカニズムが原因です。",
+        ],
+        prescription: "最も大切なのは、「完璧な判断を下そうとする」のをやめることです。捨てるかどうかの判断に正解はありません。あなたの脳が求めている「完璧な答え」は存在しないのです。だからこそ、判断のハードルを思い切り下げることが突破口になります（認知負荷の研究では、選択肢や基準を単純化することで意思決定の質と速度が改善することが確認されています）。\n\n「3秒ルール」を導入してください。手に取って3秒以内に「これはいる」と思えない物は、全部「保留ボックス」へ。保留ボックスに入れた物は1ヶ月後に再判断します。1ヶ月後に「あ、あれ必要だったな」と思い出した物は残す。思い出さなかった物は手放す。これだけです。\n\nまた、「判断の基準を事前に決める」ことも有効です。「1年使わなかったものは手放す」「同じカテゴリで同じ役割のものが2つあったら1つにする」など、ルールを先に決めておくと、その場で判断しなくて済みます。脳の負荷が大幅に減り、行動に移しやすくなります。片づけは朝の集中力が高い時間に、小さなカテゴリ（引き出し1つだけ、など）から始めることをおすすめします。",
+      },
+      E: {
+        name: "自分の一部タイプ", icon: "🪞", color: "#DC2626",
+        bg: "#fff1f2", border: "#fca5a5",
+        reason: [
+          "あなたにとって所有物は、単なる道具や装飾品ではなく「自分がどういう人間であるか」を示す証拠として機能しています。心理学者 Belk（1988）は、人が物を自己の一部として認識する現象を「拡張された自己（Extended Self）」と命名し、所有物が自己定義や自己表現の重要な要素となることを示しました（この理論は消費者心理学・社会心理学の分野で現在も広く参照されています）。",
+          "脳はこのような物を「自己の延長」として処理します。手放すことが「自分の一部を切り離す」感覚につながるのは、この処理が行われているからです。特にアイデンティティの形成が深い人ほど、物との結びつきが強く、喪失感も大きくなる傾向があります。",
+          "また、物が「自分の物語の証人」でもある場合、手放すことへの抵抗はさらに強まります。「この本を持っていた自分」「このグッズを集めていた自分」という物語を支えているものが消えることで、自分の歴史に空白が生まれるように感じられてしまいます。",
+          "これはアイデンティティが豊かで、自分の世界観に強い軸を持っている人に多い傾向です。ただ、その豊かさを「物」だけに依存させてしまうと、物が増えるほど管理コストが上がり、やがて本来の自分らしさが物の陰に埋もれていくという逆説が起きます（物質主義と主観的幸福感の関係を分析した複数の研究では、所有物への過度な依存が生活満足感を下げることが示されています）。",
+        ],
+        prescription: "まず認識してほしいのは、「あなたが何を持っているか」ではなく「あなたがどう感じ、どう考え、どう行動するか」がアイデンティティの本体だということです。物はそれを補助するツールですが、ツールが増えすぎると本体が見えにくくなります。\n\n取り組むべきは、物を減らすことよりも「自分を表現する手段を物以外にも持つ」ことです。文章を書く、作品を作る、人と対話する、発信する——そうした行為の中にも「自分らしさ」は確実に存在しています（自己表現と心理的充足感の研究では、多様な表現手段を持つことが自己肯定感の安定につながることが示されています）。物以外の表現チャネルが増えると、物1つひとつへの依存度が自然と下がっていきます。\n\nそして「より少ない物で、より深く自分を表現する」という視点に切り替えてみてください。本当にこだわりのある物だけが並んだ空間は、何でもある雑然とした空間より遥かに「あなたらしさ」を雄弁に語ります。物を手放すことは自己の喪失ではなく、自分の世界観をより純度高く磨く行為です。",
+      },
+    };
+
+    const LABELS = [
+      "まったく当てはまらない",
+      "あまり当てはまらない",
+      "どちらともいえない",
+      "やや当てはまる",
+      "とても当てはまる",
+    ];
+
+    /* ─── スコア計算 ─── */
+    function calcScores(answers) {
+      const raw = { A:0, B:0, C:0, D:0, E:0 };
+      answers.forEach((v, i) => {
+        const w = WEIGHTS[i];
+        Object.keys(raw).forEach(t => { raw[t] += v * (w[t] || 0); });
+      });
+      const norm = {};
+      Object.keys(raw).forEach(t => {
+        norm[t] = Math.round((raw[t] / MAX_SCORES[t]) * 100);
+      });
+      return norm;
+    }
+
+    function getResult(norm) {
+      const sorted = Object.entries(norm).sort((a, b) => b[1] - a[1]);
+      let main = sorted[0][0];
+      const sub  = sorted[1][0];
+      // Eが同率1位なら他タイプを優先
+      if (main === 'E' && sorted[1][1] === sorted[0][1]) main = sorted[1][0];
+      return { main, sub, sorted };
+    }
+
+    /* ─── SVGレーダーチャート（外部依存なし） ─── */
+    function RadarSVG({ norm }) {
+      const types  = ['A','B','C','D','E'];
+      const labels = ['思い出守護','もったいない','未来不安','完璧主義','自分の一部'];
+      const N = types.length;
+      const W = 340, H = 270;
+      const CX = W / 2, CY = H / 2;
+      const R = 78;       // チャート半径
+      const LR = R + 38;  // ラベル半径
+
+      const ang = (i) => (2 * Math.PI * i / N) - Math.PI / 2;
+      const pt  = (r, i) => ({ x: CX + r * Math.cos(ang(i)), y: CY + r * Math.sin(ang(i)) });
+
+      const polyPath = (ratio) => {
+        const pts = types.map((_, i) => pt(R * ratio, i));
+        return pts.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join('') + 'Z';
+      };
+
+      const dataPath = () => {
+        const pts = types.map((t, i) => pt(R * norm[t] / 100, i));
+        return pts.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join('') + 'Z';
+      };
+
+      const anchor = (i) => {
+        const c = Math.cos(ang(i));
+        if (Math.abs(c) < 0.25) return 'middle';
+        return c > 0 ? 'start' : 'end';
+      };
+
+      const baseline = (i) => {
+        const s = Math.sin(ang(i));
+        if (Math.abs(s) < 0.25) return 'middle';
+        return s > 0 ? 'hanging' : 'auto';
+      };
+
+      return (
+        <svg viewBox={`0 0 ${W} ${H}`} overflow="visible" style={{ width: '100%', maxWidth: 360, display: 'block', margin: '0 auto' }}>
+          {/* グリッド */}
+          {[0.25, 0.5, 0.75, 1].map((r, i) => (
+            <path key={i} d={polyPath(r)} fill="none" stroke="#e7e5e4" strokeWidth={i === 3 ? 1.5 : 1} />
+          ))}
+          {/* 軸線 */}
+          {types.map((_, i) => {
+            const p = pt(R, i);
+            return <line key={i} x1={CX} y1={CY} x2={p.x} y2={p.y} stroke="#d6d3d1" strokeWidth="1" />;
+          })}
+          {/* データ面 */}
+          <path d={dataPath()} fill="#292524" fillOpacity="0.18" stroke="#292524" strokeWidth="2.5" strokeLinejoin="round" />
+          {/* データ点 */}
+          {types.map((t, i) => {
+            const p = pt(R * norm[t] / 100, i);
+            return <circle key={i} cx={p.x} cy={p.y} r="4" fill="#292524" />;
+          })}
+          {/* ラベル */}
+          {labels.map((label, i) => {
+            const p = pt(LR, i);
+            return (
+              <text key={i} x={p.x} y={p.y}
+                textAnchor={anchor(i)} dominantBaseline={baseline(i)}
+                fontSize="10" fill="#57534e">
+                {label}
+              </text>
+            );
+          })}
+        </svg>
+      );
+    }
+
+    /* ─── 開始画面 ─── */
+    function StartScreen({ onStart }) {
+      return (
+        <div className="fade-in flex flex-col items-center justify-center min-h-screen px-6 py-12 text-center">
+          <div style={{ maxWidth: 420, width: '100%' }}>
+            <div style={{ fontSize: 64, marginBottom: 24 }}>🧠</div>
+            <h1 style={{ fontSize: 22, fontWeight: 700, color: '#1c1917', lineHeight: 1.5, marginBottom: 8 }}>
+              あなたが「捨てられない」<br />本当の理由
+            </h1>
+            <p style={{ fontSize: 13, color: '#78716c', marginBottom: 4 }}>断捨離 × 脳タイプ診断</p>
+            <div style={{ width: 48, height: 2, background: '#e7e5e4', margin: '20px auto' }} />
+            <p style={{ fontSize: 14, color: '#57534e', lineHeight: 1.8, marginBottom: 28 }}>
+              「捨てよう」と思っても、なぜか手が止まる——<br />
+              それはあなたの意志が弱いのではなく、<br />
+              <strong style={{ color: '#1c1917' }}>脳のクセ</strong>が捨てさせないのかもしれません。<br /><br />
+              15問の質問に答えて、あなたの脳タイプを診断します。
+            </p>
+            <div style={{ background: '#f5f5f4', borderRadius: 16, padding: '16px 20px', marginBottom: 28, textAlign: 'left' }}>
+              {[['📋','全15問・約3分'],['🔬','心理学・脳科学の研究知見をもとに設計'],['🔒','回答データはあなたの端末のみで処理']].map(([e,t]) => (
+                <div key={t} style={{ display:'flex', alignItems:'center', gap:12, marginBottom:8, fontSize:13, color:'#57534e' }}>
+                  <span>{e}</span><span>{t}</span>
+                </div>
+              ))}
+            </div>
+            <button onClick={onStart} style={{
+              width:'100%', background:'#1c1917', color:'#fff', fontWeight:700,
+              padding:'16px 24px', borderRadius:20, fontSize:17, border:'none',
+              cursor:'pointer', boxShadow:'0 2px 8px rgba(0,0,0,0.18)',
+            }}>
+              診断をはじめる →
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    /* ─── 設問画面 ─── */
+    function QuestionScreen({ q, idx, total, onAnswer, current }) {
+      const pct = Math.round((idx / total) * 100);
+      return (
+        <div className="fade-in" style={{ minHeight:'100vh', padding:'32px 20px', display:'flex', flexDirection:'column' }}>
+          {/* プログレスバー */}
+          <div style={{ marginBottom: 32 }}>
+            <div style={{ display:'flex', justifyContent:'space-between', fontSize:12, color:'#a8a29e', marginBottom:6 }}>
+              <span>Q{idx + 1} / {total}</span>
+              <span>{pct}%</span>
+            </div>
+            <div style={{ background:'#e7e5e4', borderRadius:8, height:4 }}>
+              <div style={{ background:'#292524', borderRadius:8, height:4, width:`${pct}%`, transition:'width 0.4s' }} />
+            </div>
+          </div>
+
+          {/* 設問カード */}
+          <div style={{ flex:1, display:'flex', flexDirection:'column', justifyContent:'center', maxWidth:480, margin:'0 auto', width:'100%' }}>
+            <div style={{ background:'#fff', borderRadius:20, border:'1px solid #f5f5f4', padding:24, marginBottom:24, boxShadow:'0 1px 4px rgba(0,0,0,0.06)' }}>
+              <p style={{ fontSize:11, color:'#a8a29e', marginBottom:10, textTransform:'uppercase', letterSpacing:'0.05em' }}>Question {idx + 1}</p>
+              <p style={{ fontSize:15, color:'#1c1917', lineHeight:1.75, fontWeight:500 }}>{q.text}</p>
+            </div>
+
+            {/* 選択肢 */}
+            <div style={{ display:'flex', flexDirection:'column', gap:10 }}>
+              {[1,2,3,4,5].map(v => {
+                const sel = current === v;
+                return (
+                  <button key={v} onClick={() => onAnswer(v)} style={{
+                    display:'flex', alignItems:'center', gap:14,
+                    padding:'14px 18px', borderRadius:14,
+                    border: sel ? '2px solid #292524' : '2px solid #e7e5e4',
+                    background: sel ? '#292524' : '#fff',
+                    color: sel ? '#fff' : '#44403c',
+                    cursor:'pointer', textAlign:'left',
+                    transition:'all 0.12s',
+                  }}>
+                    <span style={{
+                      width:28, height:28, borderRadius:'50%',
+                      border: sel ? '2px solid rgba(255,255,255,0.6)' : '2px solid #d6d3d1',
+                      display:'flex', alignItems:'center', justifyContent:'center',
+                      fontSize:13, fontWeight:700, flexShrink:0,
+                      color: sel ? '#fff' : '#a8a29e',
+                    }}>{v}</span>
+                    <span style={{ fontSize:14, fontWeight:500 }}>{LABELS[v-1]}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <p style={{ textAlign:'center', fontSize:12, color:'#a8a29e', marginTop:24 }}>
+            選択すると次の問題へ進みます
+          </p>
+        </div>
+      );
+    }
+
+    /* ─── 結果画面 ─── */
+    function ResultScreen({ norm, onRetry }) {
+      const { main, sub, sorted } = getResult(norm);
+      const M = TYPE_INFO[main];
+      const S = TYPE_INFO[sub];
+      const [copied, setCopied] = useState(false);
+
+      const shareText = `断捨離×脳タイプ診断の結果\n\n私のタイプ：${M.icon} ${M.name}\n\nあなたも試してみてください！`;
+
+      const handleShare = async () => {
+        if (navigator.share) {
+          try { await navigator.share({ title: '断捨離×脳タイプ診断', text: shareText }); } catch {}
+        } else {
+          try { await navigator.clipboard.writeText(shareText); } catch {
+            // clipboard APIが使えない場合のフォールバック
+            const ta = document.createElement('textarea');
+            ta.value = shareText;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+          }
+          setCopied(true);
+          setTimeout(() => setCopied(false), 2500);
+        }
+      };
+
+      const card = (style={}) => ({ background:'#fff', borderRadius:20, border:'1px solid #f5f5f4', padding:24, marginBottom:20, boxShadow:'0 1px 4px rgba(0,0,0,0.06)', ...style });
+
+      return (
+        <div className="fade-in" style={{ padding:'40px 20px', maxWidth:480, margin:'0 auto' }}>
+
+          {/* メインタイプ */}
+          <div style={{ textAlign:'center', marginBottom:32 }}>
+            <p style={{ fontSize:11, color:'#a8a29e', textTransform:'uppercase', letterSpacing:'0.1em', marginBottom:12 }}>診断結果</p>
+            <div style={{ display:'inline-block', background: M.bg, border:`1px solid ${M.border}`, borderRadius:100, padding:'4px 16px', fontSize:12, color: M.color, fontWeight:700, marginBottom:16 }}>
+              あなたのメインタイプ
+            </div>
+            <div style={{ fontSize:72, lineHeight:1, marginBottom:12 }}>{M.icon}</div>
+            <h2 style={{ fontSize:24, fontWeight:700, color:'#1c1917' }}>{M.name}</h2>
+          </div>
+
+          {/* レーダーチャート */}
+          <div style={{ ...card(), background: M.bg, border:`1px solid ${M.border}` }}>
+            <p style={{ fontSize:12, color:'#78716c', textAlign:'center', marginBottom:8 }}>5タイプのバランス</p>
+            <RadarSVG norm={norm} />
+            <div style={{ display:'grid', gridTemplateColumns:'repeat(5,1fr)', gap:4, marginTop:12 }}>
+              {sorted.map(([t, score]) => (
+                <div key={t} style={{ textAlign:'center' }}>
+                  <div style={{ fontSize:18 }}>{TYPE_INFO[t].icon}</div>
+                  <div style={{ fontSize:11, fontWeight:700, color:'#44403c' }}>{score}%</div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* 脳が捨てさせない理由 */}
+          <div style={card()}>
+            <h3 style={{ fontWeight:700, color:'#1c1917', marginBottom:16, display:'flex', alignItems:'center', gap:8 }}>
+              🧠 あなたの脳が「捨てさせない」理由
+            </h3>
+            {M.reason.map((p, i) => (
+              <p key={i} style={{ fontSize:14, color:'#57534e', lineHeight:1.8, marginBottom: i < M.reason.length-1 ? 12 : 0 }}>{p}</p>
+            ))}
+          </div>
+
+          {/* 処方箋 */}
+          <div style={{ ...card(), background: M.bg, borderLeft:`4px solid ${M.color}`, borderRadius:'0 20px 20px 0' }}>
+            <h3 style={{ fontWeight:700, color:'#1c1917', marginBottom:12, display:'flex', alignItems:'center', gap:8 }}>
+              💊 あなたへの処方箋
+            </h3>
+            {M.prescription.split('\n\n').map((para, i) => (
+              <p key={i} style={{ fontSize:14, color:'#44403c', lineHeight:1.8, marginBottom: i < M.prescription.split('\n\n').length - 1 ? 14 : 0 }}>{para}</p>
+            ))}
+          </div>
+
+          {/* サブタイプ */}
+          <div style={{ ...card(), background:'#fafaf9' }}>
+            <p style={{ fontSize:11, color:'#a8a29e', marginBottom:10 }}>サブタイプ（第2傾向）</p>
+            <div style={{ display:'flex', alignItems:'center', gap:12, marginBottom:16 }}>
+              <span style={{ fontSize:36 }}>{S.icon}</span>
+              <div>
+                <p style={{ fontWeight:700, color:'#1c1917', fontSize:16 }}>{S.name}</p>
+                <p style={{ fontSize:12, color:'#78716c' }}>の傾向もあります（{norm[sub]}%）</p>
+              </div>
+            </div>
+            <div style={{ borderTop:'1px solid #e7e5e4', paddingTop:16 }}>
+              <p style={{ fontSize:13, fontWeight:700, color:'#1c1917', marginBottom:10 }}>
+                🧩 サブタイプの傾向
+              </p>
+              {S.reason.slice(0, 2).map((p, i) => (
+                <p key={i} style={{ fontSize:13, color:'#57534e', lineHeight:1.75, marginBottom:10 }}>{p}</p>
+              ))}
+              <p style={{ fontSize:13, fontWeight:700, color:'#1c1917', marginBottom:10, marginTop:16 }}>
+                🛠 サブタイプへの対策
+              </p>
+              <p style={{ fontSize:13, color:'#44403c', lineHeight:1.75 }}>
+                {S.prescription.split('\n\n')[0]}
+              </p>
+            </div>
+          </div>
+
+          {/* スコア一覧 */}
+          <div style={card()}>
+            <p style={{ fontSize:12, color:'#a8a29e', marginBottom:16 }}>タイプ別スコア（正規化後）</p>
+            {sorted.map(([t, score]) => {
+              const info = TYPE_INFO[t];
+              return (
+                <div key={t} style={{ display:'flex', alignItems:'center', gap:10, marginBottom:12 }}>
+                  <span style={{ fontSize:18, width:24, textAlign:'center' }}>{info.icon}</span>
+                  <div style={{ flex:1 }}>
+                    <div style={{ display:'flex', justifyContent:'space-between', fontSize:12, color:'#57534e', marginBottom:4 }}>
+                      <span>{info.name}</span>
+                      <span style={{ fontWeight:700, color:'#1c1917' }}>{score}%</span>
+                    </div>
+                    <div style={{ background:'#f5f5f4', borderRadius:8, height:6 }}>
+                      <div style={{ background: info.color, borderRadius:8, height:6, width:`${score}%`, transition:'width 0.6s' }} />
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* CTA */}
+          <div style={{ background:'#1c1917', borderRadius:20, padding:24, marginBottom:16, textAlign:'center' }}>
+            <p style={{ color:'#fff', fontWeight:700, fontSize:15, marginBottom:6 }}>
+              とはいえ、モノが捨てられないという人へ
+            </p>
+            <p style={{ color:'#a8a29e', fontSize:12, marginBottom:16 }}>
+              脳の仕組みと潜在意識を書き換えたらクルッと好転♪
+            </p>
+            <a href="https://note.com/inottibe/n/nc287cfeb65a6" target="_blank" rel="noopener noreferrer" style={{
+              display:'block', width:'100%', background:'#fff', color:'#1c1917', fontWeight:700,
+              padding:'13px 20px', borderRadius:12, fontSize:14, textDecoration:'none',
+              boxSizing:'border-box',
+            }}>
+              ▶ 詳しい断捨離法を読む → note
+            </a>
+          </div>
+
+          {/* シェア */}
+          <button onClick={handleShare} style={{
+            width:'100%', border:'2px solid #292524', color:'#292524', fontWeight:700,
+            padding:'14px 20px', borderRadius:20, fontSize:14, background:'#fff',
+            cursor:'pointer', marginBottom:12, display:'flex', alignItems:'center', justifyContent:'center', gap:8,
+          }}>
+            <span>📤</span>
+            <span>{copied ? 'コピーしました！' : '結果をシェアする'}</span>
+          </button>
+
+          <button onClick={onRetry} style={{
+            width:'100%', background:'none', border:'none', color:'#a8a29e',
+            fontSize:14, padding:'12px', cursor:'pointer',
+          }}>
+            もう一度診断する
+          </button>
+
+          {/* フッター */}
+          <div style={{ marginTop:40, paddingTop:24, borderTop:'1px solid #e7e5e4' }}>
+            <p style={{ fontSize:11, color:'#a8a29e', lineHeight:1.8, textAlign:'center' }}>
+              この診断は心理学・脳科学の研究知見をもとに作成した自己理解ツールであり、
+              医学的診断ではありません。深刻なお悩みがある場合は専門家にご相談ください。
+            </p>
+            <p style={{ fontSize:10, color:'#d6d3d1', textAlign:'center', marginTop:12 }}>
+              参考：記憶と感情の結びつきに関する認知心理学研究 / 損失回避に関する行動経済学研究 / 保有効果に関する意思決定研究 / 自己拡張理論に関する社会心理学研究
+            </p>
+          </div>
+        </div>
+      );
+    }
+
+    /* ─── アプリ本体 ─── */
+    function App() {
+      const [screen,  setScreen]  = useState('start');
+      const [idx,     setIdx]     = useState(0);
+      const [answers, setAnswers] = useState(new Array(15).fill(null));
+      const [norm,    setNorm]    = useState(null);
+
+      const handleStart = useCallback(() => {
+        setAnswers(new Array(15).fill(null));
+        setIdx(0);
+        setScreen('question');
+      }, []);
+
+      const handleAnswer = useCallback((value) => {
+        const next = [...answers];
+        next[idx] = value;
+        setAnswers(next);
+
+        if (idx < QUESTIONS.length - 1) {
+          setTimeout(() => setIdx(i => i + 1), 180);
+        } else {
+          setNorm(calcScores(next));
+          setScreen('result');
+        }
+      }, [answers, idx]);
+
+      const handleRetry = useCallback(() => {
+        setScreen('start');
+        setIdx(0);
+        setAnswers(new Array(15).fill(null));
+        setNorm(null);
+      }, []);
+
+      if (screen === 'start')    return <StartScreen onStart={handleStart} />;
+      if (screen === 'question') return <QuestionScreen q={QUESTIONS[idx]} idx={idx} total={QUESTIONS.length} onAnswer={handleAnswer} current={answers[idx]} />;
+      if (screen === 'result')   return <ResultScreen norm={norm} onRetry={handleRetry} />;
+      return null;
+    }
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+  </script>
+</body>
+</html>
